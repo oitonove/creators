@@ -23,11 +23,19 @@ export async function POST(req: NextRequest, { params }: Params) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
       cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
     });
-    const json = await res.json().catch(() => ({}));
-    return NextResponse.json(json, { status: res.status });
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : "network_error";
-    return NextResponse.json({ ok: false, error: msg }, { status: 502 });
+    const json = await res.json();
+    const responseBody = json && typeof json === "object" ? json : {};
+    if (!res.ok) {
+      return NextResponse.json({
+        ok: false,
+        error: responseBody.error === "invalid_or_expired_token" ? responseBody.error : "onboarding_failed",
+      }, { status: res.status });
+    }
+    if (responseBody.ok !== true) throw new Error("unexpected_response");
+    return NextResponse.json({ ok: true, warning: typeof responseBody.warning === "string" ? responseBody.warning : undefined });
+  } catch {
+    return NextResponse.json({ ok: false, error: "upstream_unavailable" }, { status: 502 });
   }
 }

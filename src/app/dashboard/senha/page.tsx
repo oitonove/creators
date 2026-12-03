@@ -2,19 +2,19 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { changePassword, CrmError } from "@/lib/crm";
-import { getSessionToken, setSessionToken } from "@/lib/session";
+import { clearSessionToken, getSessionToken, setSessionToken } from "@/lib/session";
 import { SubmitButton } from "@/components/SubmitButton";
 
 export const metadata = { title: "Trocar senha - Portal do Criador OITONOVE" };
 
-const FALLBACK_ERRO = "Não deu pra trocar a senha. Tenta de novo.";
-
-// O CRM devolve códigos crus (ex.: "unauthorized"); só mensagens já em
-// português passam direto pra tela.
-function traduzErro(msg: string) {
-  if (/^[a-z0-9_]+$/i.test(msg) || msg.startsWith("HTTP ")) return FALLBACK_ERRO;
-  return msg;
-}
+const ERRORS: Record<string, string> = {
+  nao_coincide: "As senhas novas não coincidem.",
+  atual: "A senha atual está incorreta.",
+  tamanho: "Use de 8 a 128 caracteres na nova senha.",
+  limite: "Muitas tentativas. Aguarde um minuto.",
+  mock: "A troca de senha está indisponível no modo de teste.",
+  falha: "Não foi possível trocar a senha.",
+};
 
 async function submit(formData: FormData) {
   "use server";
@@ -23,16 +23,28 @@ async function submit(formData: FormData) {
   const confirmPassword = String(formData.get("confirmPassword") ?? "");
 
   if (newPassword !== confirmPassword) {
-    redirect("/dashboard/senha?erro=" + encodeURIComponent("As senhas novas não coincidem."));
+    redirect("/dashboard/senha?erro=nao_coincide");
   }
 
   let newSessionToken: string;
   try {
     newSessionToken = await changePassword(currentPassword, newPassword);
   } catch (e) {
-    if (e instanceof CrmError && e.status === 401) redirect("/login");
-    const msg = e instanceof CrmError ? traduzErro(e.message) : FALLBACK_ERRO;
-    redirect("/dashboard/senha?erro=" + encodeURIComponent(msg));
+    if (!(e instanceof CrmError) || e.status >= 500 || e.status === 409) {
+      await clearSessionToken();
+      redirect("/login?erro=senha_incerta");
+    }
+    if (e.status === 401 && e.message !== "senha atual incorreta") {
+      await clearSessionToken();
+      redirect("/login?erro=sessao");
+    }
+    if (e.status === 429) redirect("/dashboard/senha?erro=limite");
+    if (e.message === "invalid_current_password" || e.message === "senha atual incorreta") {
+      redirect("/dashboard/senha?erro=atual");
+    }
+    if (e.message === "invalid_password_length") redirect("/dashboard/senha?erro=tamanho");
+    if (e.message === "mock_password_change") redirect("/dashboard/senha?erro=mock");
+    redirect("/dashboard/senha?erro=falha");
   }
 
   // CRM revoga o bearer antigo na troca - atualiza o cookie com o novo pra não deslogar.
@@ -47,6 +59,7 @@ export default async function ChangePasswordPage({
 }) {
   const sp = await searchParams;
   if (!(await getSessionToken())) redirect("/login");
+  const message = sp.erro && Object.hasOwn(ERRORS, sp.erro) ? ERRORS[sp.erro] : null;
 
   return (
     <main className="mx-auto max-w-sm">
@@ -55,9 +68,9 @@ export default async function ChangePasswordPage({
         Escolha uma senha nova de pelo menos 8 caracteres.
       </p>
 
-      {sp.erro && (
+      {message && (
         <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-[13px] text-red-700">
-          {sp.erro}
+          {message}
         </div>
       )}
 
@@ -74,6 +87,7 @@ export default async function ChangePasswordPage({
           name="newPassword"
           required
           minLength={8}
+          maxLength={128}
           placeholder="Nova senha"
           className="rounded-xl border border-neutral-200 bg-white px-4 py-3 text-[14px] placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none"
         />
@@ -82,6 +96,7 @@ export default async function ChangePasswordPage({
           name="confirmPassword"
           required
           minLength={8}
+          maxLength={128}
           placeholder="Confirmar nova senha"
           className="rounded-xl border border-neutral-200 bg-white px-4 py-3 text-[14px] placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none"
         />

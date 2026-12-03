@@ -1,18 +1,32 @@
 // /login - email + senha (enviada por email na aprovação / reset).
 import { redirect } from "next/navigation";
-import { getMockCredentials, loginWithPassword } from "@/lib/crm";
+import { CrmError, getMe, getMockCredentials, loginWithPassword } from "@/lib/crm";
 import { getSessionToken, setSessionToken } from "@/lib/session";
 import { SubmitButton } from "@/components/SubmitButton";
 
 export const metadata = { title: "Entrar - Portal do Criador OITONOVE" };
+
+const LOGIN_ERRORS: Record<string, string> = {
+  credenciais: "Email ou senha inválidos.",
+  limite: "Muitas tentativas. Aguarde um minuto.",
+  indisponivel: "Não foi possível acessar o portal agora. Tente em instantes.",
+  sessao: "Sua sessão expirou. Entre novamente.",
+  senha_incerta: "A senha pode ter sido alterada. Tente entrar com a nova senha.",
+  logout_local: "Você saiu deste navegador. Não conseguimos revogar a sessão no servidor.",
+};
 
 async function login(formData: FormData) {
   "use server";
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const password = String(formData.get("password") ?? "");
 
-  const sessionToken = email && password ? await loginWithPassword(email, password) : null;
-  if (!sessionToken) redirect("/login?erro=1");
+  let sessionToken: string | null;
+  try {
+    sessionToken = email && password ? await loginWithPassword(email, password) : null;
+  } catch (error) {
+    redirect(error instanceof CrmError && error.status === 429 ? "/login?erro=limite" : "/login?erro=indisponivel");
+  }
+  if (!sessionToken) redirect("/login?erro=credenciais");
 
   await setSessionToken(sessionToken);
   redirect("/dashboard");
@@ -24,7 +38,17 @@ export default async function LoginPage({
   searchParams: Promise<{ erro?: string; cadastro?: string }>;
 }) {
   const sp = await searchParams;
-  if (await getSessionToken()) redirect("/dashboard");
+  let hasValidSession = false;
+  if (await getSessionToken()) {
+    try {
+      await getMe();
+      hasValidSession = true;
+    } catch {
+      // O cookie pode ter expirado no CRM. Exiba o formulário sem fazer loop.
+    }
+  }
+  if (hasValidSession) redirect("/dashboard");
+  const message = sp.erro && Object.hasOwn(LOGIN_ERRORS, sp.erro) ? LOGIN_ERRORS[sp.erro] : null;
 
   const mock = getMockCredentials();
 
@@ -43,9 +67,9 @@ export default async function LoginPage({
         </div>
       )}
 
-      {sp.erro && (
+      {message && (
         <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-4 text-[13px] text-red-700">
-          Email ou senha inválidos.
+          {message}
         </div>
       )}
       {sp.cadastro && (

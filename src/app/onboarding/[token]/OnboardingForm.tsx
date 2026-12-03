@@ -56,25 +56,30 @@ export function OnboardingForm({ token, initial }: Props) {
     setError("");
     setWarning("");
 
-    const res = await fetch(`/api/onboarding/${encodeURIComponent(token)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
-    });
-    const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; warning?: string };
+    try {
+      const res = await fetch(`/api/onboarding/${encodeURIComponent(token)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; warning?: string };
 
-    if (!res.ok || json.ok === false) {
+      if (!res.ok || json.ok !== true) {
+        setStatus("error");
+        setError(
+          json.error === "invalid_or_expired_token"
+            ? "Esse link expirou ou já foi usado."
+            : "Não conseguimos salvar seus dados agora. Tente novamente em alguns minutos."
+        );
+        return;
+      }
+
+      setStatus("done");
+      if (json.warning) setWarning(json.warning);
+    } catch {
       setStatus("error");
-      setError(
-        json.error === "invalid_or_expired_token"
-          ? "Esse link expirou ou já foi usado."
-          : "Não conseguimos salvar seus dados agora. Tente novamente em alguns minutos."
-      );
-      return;
+      setError("Não conseguimos confirmar o envio. Verifique a conexão e tente novamente.");
     }
-
-    setStatus("done");
-    if (json.warning) setWarning(json.warning);
   }
 
   if (status === "done") {

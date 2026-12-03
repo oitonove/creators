@@ -1,4 +1,4 @@
-// /login/forgot - pede reset de senha (nova senha é enviada por email).
+// /login/forgot - solicita um link de redefinição de senha.
 import { getMockCredentials, requestPasswordReset } from "@/lib/crm";
 import { redirect } from "next/navigation";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -30,8 +30,7 @@ export default async function ForgotPage({
     <main className="mx-auto max-w-sm">
       <h1 className="mb-2 text-[22px] font-semibold tracking-[-0.03em]">Recuperar senha</h1>
       <p className="mb-8 text-[13px] leading-relaxed text-neutral-500">
-        Digite o email cadastrado no programa. Uma nova senha é gerada e enviada
-        pra ele.
+        Digite o email cadastrado no programa para receber o link de redefinição.
       </p>
 
       {mock && (
@@ -44,7 +43,7 @@ export default async function ForgotPage({
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-[13px] text-emerald-800">
           {mock
             ? "No modo local, a senha não muda automaticamente. Use as credenciais exibidas na tela de login."
-            : "Se o email estiver cadastrado, uma nova senha foi enviada."}
+            : "Se o email estiver cadastrado, você receberá um link para redefinir a senha."}
         </div>
       ) : (
         <form action={forgot} className="flex flex-col gap-3">
@@ -56,7 +55,7 @@ export default async function ForgotPage({
             placeholder="seu@email.com"
             className="rounded-xl border border-neutral-200 bg-white px-4 py-3 text-[14px] placeholder:text-neutral-400 focus:border-neutral-400 focus:outline-none"
           />
-          <SubmitButton pendingLabel="Enviando…">Enviar nova senha</SubmitButton>
+          <SubmitButton pendingLabel="Enviando…">Enviar link</SubmitButton>
         </form>
       )}
 

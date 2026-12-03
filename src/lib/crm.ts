@@ -127,6 +127,7 @@ async function crmFetch(path: string, init?: RequestInit): Promise<Json> {
   const res = await fetch(`${BASE}${path}`, {
     ...init,
     headers: { "Content-Type": "application/json", ...init?.headers },
+    signal: init?.signal ?? AbortSignal.timeout(10_000),
     cache: "no-store",
   });
   const json = (await res.json().catch(() => ({}))) as Json;
@@ -170,13 +171,24 @@ export async function loginWithPassword(email: string, password: string): Promis
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
-    return typeof json.sessionToken === "string" ? json.sessionToken : null;
-  } catch {
-    return null;
+    if (typeof json.sessionToken !== "string" || !json.sessionToken) throw new CrmError("invalid_response", 502);
+    return json.sessionToken;
+  } catch (error) {
+    if (error instanceof CrmError && [400, 401].includes(error.status)) return null;
+    throw error;
   }
 }
 
-/** Pede reset de senha (nova senha é gerada e enviada por email). */
+export async function revokeSessionToken(): Promise<void> {
+  const token = await getSessionToken();
+  if (!token || (MOCK_ENABLED && isMockSessionToken(token))) return;
+  await crmFetch("/api/creators/auth/logout", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+/** Solicita um link de redefinição de senha por email. */
 export async function requestPasswordReset(email: string): Promise<void> {
   if (MOCK_ENABLED) return;
   await crmFetch("/api/creators/auth/forgot", {
@@ -193,12 +205,12 @@ export async function requestPasswordReset(email: string): Promise<void> {
 export async function changePassword(currentPassword: string, newPassword: string): Promise<string> {
   if (MOCK_ENABLED) {
     if (currentPassword !== MOCK_PASSWORD) {
-      throw new CrmError("Senha atual inválida.", 400);
+      throw new CrmError("invalid_current_password", 400);
     }
     if (newPassword.length < 8) {
-      throw new CrmError("A nova senha precisa ter pelo menos 8 caracteres.", 400);
+      throw new CrmError("invalid_password_length", 400);
     }
-    throw new CrmError("Troca de senha não está disponível no modo local de teste.", 400);
+    throw new CrmError("mock_password_change", 400);
   }
   const json = await authedFetch("/api/creators/auth/change-password", {
     method: "POST",
@@ -213,22 +225,22 @@ export async function changePassword(currentPassword: string, newPassword: strin
 // ── Dados do criador ──────────────────────────────────────────────────────────
 
 export async function getMe(): Promise<Me> {
-  if (MOCK_ENABLED) return mockMe;
+  if (MOCK_ENABLED && isMockSessionToken(await getSessionToken())) return mockMe;
   return (await authedFetch("/api/creators/me")).me as Me;
 }
 
 export async function getSales(): Promise<Sale[]> {
-  if (MOCK_ENABLED) return mockSales;
+  if (MOCK_ENABLED && isMockSessionToken(await getSessionToken())) return mockSales;
   return (await authedFetch("/api/creators/sales")).sales as Sale[];
 }
 
 export async function getPayouts(): Promise<Payout[]> {
-  if (MOCK_ENABLED) return mockPayouts;
+  if (MOCK_ENABLED && isMockSessionToken(await getSessionToken())) return mockPayouts;
   return (await authedFetch("/api/creators/payouts")).payouts as Payout[];
 }
 
 export async function getMaterials(): Promise<Materials> {
-  if (MOCK_ENABLED) return mockMaterials;
+  if (MOCK_ENABLED && isMockSessionToken(await getSessionToken())) return mockMaterials;
   return (await authedFetch("/api/creators/materials")).materials as Materials;
 }
 

@@ -10,17 +10,19 @@ export const metadata = { title: "Meu painel - Portal do Criador OITONOVE" };
 
 const brl = (cents: number) =>
   (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const date = (iso: string) => new Date(iso).toLocaleDateString("pt-BR");
+const BRAZIL_TZ = "America/Sao_Paulo";
+const date = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: BRAZIL_TZ });
+const monthKey = new Intl.DateTimeFormat("sv-SE", { year: "numeric", month: "2-digit", timeZone: BRAZIL_TZ });
 
 /** Receita confirmada dos últimos 6 meses, um ponto por mês (mês atual incluso). */
 function last6MonthsRevenue(sales: Sale[]) {
   const months: { key: string; label: string; valueCents: number }[] = [];
-  const now = new Date();
+  const [year, month] = monthKey.format(new Date()).split("-").map(Number);
   for (let i = 5; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const d = new Date(Date.UTC(year, month - 1 - i, 1, 12));
     months.push({
-      key: `${d.getFullYear()}-${d.getMonth()}`,
-      label: d.toLocaleDateString("pt-BR", { month: "short" }).replace(".", ""),
+      key: monthKey.format(d),
+      label: d.toLocaleDateString("pt-BR", { month: "short", timeZone: BRAZIL_TZ }).replace(".", ""),
       valueCents: 0,
     });
   }
@@ -28,7 +30,7 @@ function last6MonthsRevenue(sales: Sale[]) {
   for (const s of sales) {
     if (s.status !== "confirmada") continue;
     const d = new Date(s.date);
-    const bucket = byKey.get(`${d.getFullYear()}-${d.getMonth()}`);
+    const bucket = byKey.get(monthKey.format(d));
     if (bucket) bucket.valueCents += s.totalCents;
   }
   return months;
@@ -62,15 +64,13 @@ export default async function DashboardPage({
     ]);
   } catch (e) {
     if (e instanceof CrmError && e.status === 401) {
-      // Não limpar o cookie aqui: cookies() é imutável em Server Component e
-      // o delete lança, virando 500. O login sobrescreve o cookie velho.
-      redirect("/login");
+      redirect("/login?erro=sessao");
     }
     throw e;
   }
 
   const personalLink = me.couponCode
-    ? `https://www.oitonove.com.br/?cupom=${me.couponCode}`
+    ? `https://www.oitonove.com.br/?cupom=${encodeURIComponent(me.couponCode)}`
     : null;
   const confirmed = sales.filter((s) => s.status === "confirmada");
   const pending = sales.filter((s) => s.status === "pendente");
